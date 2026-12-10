@@ -48,3 +48,38 @@ class Segment:
     @property
     def cost(self):
         return len(self.token_ids)
+
+
+@dataclass(frozen=True)
+class Join:
+    """A ``J`` record authorization linking an already seen front part to a back part.
+
+    The record itself only authorizes a connection; the edge is effective once the
+    named back segment is admitted in the same vocabulary scope and fence.
+    """
+
+    sample: str
+    front: int
+    back: int
+    fence: int
+    vocab: str
+    begin: int
+    end: int
+    state: str = 'pending'
+    reason: str | None = None
+
+    def __post_init__(self):
+        label(self.sample)
+        label(self.vocab)
+        if self.front < 0 or self.back <= self.front or self.fence < 0:
+            raise ValueError('bad join endpoints')
+        if self.begin < 0 or self.end <= self.begin:
+            raise ValueError('invalid join wire range')
+        if self.state not in ('pending', 'effective', 'broken'):
+            raise ValueError('invalid join state')
+
+    def key(self):
+        return self.fence, self.sample, self.back
+
+    def edge(self):
+        return (self.fence, self.sample, self.front), (self.fence, self.sample, self.back)

@@ -5,7 +5,7 @@ import sys
 
 from .codec.service import audit_wire, peek
 from .corpus.service import Shelf
-from .fragments.service import gaps
+from .fragments.service import gaps, join_report
 from .lexicon.service import compatibility, histogram, inspect_tokens, manifest, read_vocab, compare_eligibility
 from .loader.contracts import Step
 from .loader.service import Loader
@@ -58,6 +58,30 @@ def cli():
             step.add_argument('corpus')
             step.add_argument('sequence', type=int)
             step.add_argument('--expected-stamp')
+    commit = verbs.add_parser('commit')
+    commit.add_argument('training')
+    commit.add_argument('number', type=int)
+    commit.add_argument('--token')
+    commit.add_argument('--attempt', type=int)
+    commit.add_argument('--digest')
+    commit.add_argument('--stamp')
+    ledger = verbs.add_parser('confirmations')
+    ledger.add_argument('training')
+    ledger.add_argument('number', type=int)
+    deliver = verbs.add_parser('deliver')
+    deliver.add_argument('training')
+    deliver.add_argument('number', type=int)
+    deliver.add_argument('warm_corpus')
+    deliver.add_argument('warm_sequence', type=int)
+    deliver.add_argument('cold_corpus')
+    deliver.add_argument('cold_sequence', type=int)
+    deliver.add_argument('--deadline-ms', type=float, default=5.0)
+    deliver.add_argument('--warm-ready-ms', type=float, default=1.0)
+    deliver.add_argument('--cold-ready-ms', type=float, default=20.0)
+    deliver.add_argument('--strategy', choices=('warm_first', 'cold_wait'), default='warm_first')
+    deliver.add_argument('--expected-stamp')
+    joins = verbs.add_parser('joins')
+    joins.add_argument('corpus')
     steps = verbs.add_parser('steps')
     steps.add_argument('training')
     steps.add_argument('--after', type=int, default=-1)
@@ -149,7 +173,11 @@ def execute(args):
         case 'compare':
             return shelf.compare(args.first, args.second)
         case 'fragment-gaps':
-            return gaps(shelf.get(args.corpus)['report']['transport'], args.sample)
+            gaps_report = shelf.get(args.corpus)
+            return gaps(gaps_report['report']['transport'], args.sample)
+        case 'joins':
+            captured = shelf.get(args.corpus)
+            return join_report(captured['report'])
         case 'token-detail':
             report = shelf.get(args.corpus)['report']['transport']
             return inspect_tokens(report['segments'], read_vocab(), args.sample)
@@ -166,6 +194,19 @@ def execute(args):
         case 'consume' | 'cancel' | 'step':
             action = {'consume': loader.consume, 'cancel': loader.cancel, 'step': loader.get}
             return action[args.verb](Step(args.training, args.number))
+        case 'commit':
+            return loader.commit(Step(args.training, args.number), token=args.token,
+                                 attempt=args.attempt, vocab_stamp=args.stamp,
+                                 batch_digest=args.digest)
+        case 'confirmations':
+            return loader.confirmation_ledger(Step(args.training, args.number))
+        case 'deliver':
+            return loader.deliver(Step(args.training, args.number),
+                                  args.warm_corpus, args.warm_sequence,
+                                  args.cold_corpus, args.cold_sequence,
+                                  deadline_ms=args.deadline_ms, warm_ready_ms=args.warm_ready_ms,
+                                  cold_ready_ms=args.cold_ready_ms, strategy=args.strategy,
+                                  expected_stamp=args.expected_stamp)
         case 'receipt-source':
             return loader.receipt_matches(Step(args.training, args.number))
         case 'run-audit':

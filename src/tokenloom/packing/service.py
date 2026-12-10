@@ -2,8 +2,8 @@ from .contracts import Batch, Portion, packed_hash
 from .greedy import CutPlan
 
 
-def make_batches(rows, vocabulary, limit):
-    plan = CutPlan(limit, vocabulary)
+def make_batches(rows, vocabulary, limit, links=None):
+    plan = CutPlan(limit, vocabulary, links)
     batches = []
     for item in rows:
         ready = plan.push(item)

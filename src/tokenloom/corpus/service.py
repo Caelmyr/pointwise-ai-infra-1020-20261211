@@ -1,7 +1,7 @@
 from pathlib import Path
 
 from ..fragments.contracts import label
-from ..fragments.service import scan
+from ..fragments.service import effective_join_keys, scan
 from ..lexicon.service import match_report
 from ..packing.service import batches_for_sample, make_batches, unpack
 from .contracts import Capture
@@ -11,7 +11,8 @@ from .shelf import TrainingShelf
 def compile_report(chunks, vocabulary, width):
     source = scan(chunks)
     matched, diagnostics = match_report(source['segments'], vocabulary)
-    batches = make_batches(matched, vocabulary, width)
+    links = effective_join_keys(source['joins'], matched)
+    batches = make_batches(matched, vocabulary, width, links)
     return {'vocabulary': diagnostics, 'transport': source, **batches}
 
 

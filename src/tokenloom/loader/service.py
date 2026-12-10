@@ -13,7 +13,7 @@ class Loader:
         self.journal = Journal(path)
         self.shelf = shelf
 
-    def issue(self, step, corpus, sequence, expected_stamp=None):
+    def issue(self, step, corpus, sequence, expected_stamp=None, delivery=None):
         if expected_stamp is not None:
             if len(expected_stamp) != 64 or any(char not in '0123456789abcdef' for char in expected_stamp):
                 raise ValueError('trainer vocabulary fingerprint must be a SHA-256 digest')
@@ -21,20 +21,56 @@ class Loader:
         batch = unpack(request['batch'])
         if expected_stamp is not None and expected_stamp != batch.stamp:
             raise ValueError('trainer vocabulary differs from pack')
-        return self.journal.open(step, request).document()
+        package = dict(request)
+        if delivery is not None:
+            package['delivery'] = delivery
+        _, flushed = self.journal.open(step, package)
+        view = self.get(step)
+        if flushed:
+            view['flushed_confirmations'] = flushed
+        return view
 
     def consume(self, step):
-        return self.journal.move(step, 'consumed').document()
+        self.journal.move(step, 'consumed')
+        return self.get(step)
 
     def cancel(self, step):
-        return self.journal.move(step, 'cancelled').document()
+        self.journal.move(step, 'cancelled')
+        return self.get(step)
+
+    def commit(self, step, *, token=None, attempt=None, vocab_stamp=None, batch_digest=None):
+        outcome = self.journal.submit_confirmation(
+            step.key(), token=token, attempt=attempt,
+            vocab_stamp=vocab_stamp, batch_digest=batch_digest)
+        return {'confirmation': outcome, 'step': self.get(step)}
+
+    def confirmation_ledger(self, step):
+        return self.journal.ledger(step.key())
+
+    def deliver(self, step, warm_corpus, warm_sequence, cold_corpus, cold_sequence, *,
+                deadline_ms=5.0, warm_ready_ms=1.0, cold_ready_ms=20.0,
+                strategy='warm_first', expected_stamp=None):
+        from ..delivery import DeliveryBroker, DeliverySchedule, GraphSlot
+
+        schedule = DeliverySchedule(
+            deadline_ms=deadline_ms, strategy=strategy,
+            warm=GraphSlot('warm', warm_corpus, warm_sequence, warm_ready_ms, warm=True),
+            cold=GraphSlot('cold', cold_corpus, cold_sequence, cold_ready_ms, warm=False))
+        broker = DeliveryBroker(self.shelf, self, schedule)
+        return broker.fetch(step, expected_stamp=expected_stamp)
 
     def get(self, step):
         with self.journal.edit() as conn:
             value = self.journal.fetch(conn, step.key())
-        if value is None:
-            raise KeyError(step.key())
-        return value.document()
+            if value is None:
+                raise KeyError(step.key())
+            grant = self.journal.grant_for(conn, step.key(), attempt=value.attempt)
+        document = value.document()
+        if grant is not None:
+            document['grant'] = {'attempt': grant[0], 'token': grant[1],
+                                 'vocab_stamp': grant[2], 'batch_digest': grant[3]}
+        document['confirmations'] = self.journal.ledger(step.key())['confirmations']
+        return document
 
     def steps(self, training, after=-1, limit=100):
         if not 1 <= limit <= 1000 or not -1 <= after < 2**31:

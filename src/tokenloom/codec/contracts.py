@@ -10,6 +10,7 @@ class Flag(Enum):
     SAMPLE = 'S'
     VOCAB = 'V'
     FENCE = 'F'
+    JOIN = 'J'
 
 
 @dataclass(frozen=True)
