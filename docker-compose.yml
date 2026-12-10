@@ -1,0 +1,9 @@
+services:
+  app:
+    build: .
+    ports:
+      - "127.0.0.1:21302:8080"
+    volumes:
+      - training-receipts:/state
+volumes:
+  training-receipts:

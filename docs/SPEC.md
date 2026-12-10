@@ -1,0 +1,7 @@
+# Tokenizer stream and trainer contract
+
+An unescaped `0x1E` terminates a record. `0x10` announces an escaped special byte. Codes `0x3E` and `0x30` decode to `0x1E` and `0x10`. Delimiter detection happens before decoding tab-separated UTF-8 fields. A record's reported begin and end are half-open original byte offsets including terminator. Bad wire records can hide a vocabulary change, so a `V` is required before accepting further samples. The default maximum decoded record body is 65536 bytes.
+
+`V` selects a vocabulary name and advances the scope. `F` marks a fence with no fields. `S` contains sample ID, decimal part, comma-separated token IDs, a string of 0/1 loss weights and one final gloss field. Selected vocabulary and fence are attached to a sample. Same scope, sample and part can retransmit identical content. Padding is never supervised. The current packer resets attention at every admitted fragment and pads each graph to the chosen exact width. `joined.tokens` includes a tokenizer JOIN record from the newer driver. `reset.tokens` includes the corresponding fence example.
+
+`POST /corpus?name=NAME&width=6` ingests a binary tokenizer dump with default vocabulary. `GET /corpus?name=NAME` reads its report. `POST /step?training=TRAIN&number=STEP&corpus=NAME&sequence=SEQ` issues one packed batch. `GET /step?training=TRAIN&number=STEP` reads its state. `POST /commit` and `POST /cancel` use the same step query. Cancellation permits another attempt under the same step. Step receipts contain the entire delivered batch and its source corpus digest.
